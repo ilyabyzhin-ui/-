@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ии чат</title>
+<style>
+  :root {
+    --bg: #0a0e14;
+    --bg-panel: #10151d;
+    --border: #1f2732;
+    --text: #e4e9f0;
+    --text-dim: #6b7688;
+    --accent: #5b8ef2;
+    --accent-dim: #2a3f66;
+    --error: #f25b5b;
+    --radius: 10px;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    height: 100%;
+    margin: 0;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* ---------- экран пароля ---------- */
+
+  #login-screen {
+    width: 100%;
+    max-width: 340px;
+    padding: 32px;
+    text-align: center;
+  }
+
+  #login-screen h1 {
+    font-size: 15px;
+    font-weight: 500;
+    color: var(--text-dim);
+    letter-spacing: 0.02em;
+    margin: 0 0 24px;
+  }
+
+  #login-form {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  input[type="password"] {
+    background: var(--bg-panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    color: var(--text);
+    font-size: 15px;
+    padding: 12px 14px;
+    outline: none;
+    transition: border-color 0.15s;
+  }
+
+  input[type="password"]:focus {
+    border-color: var(--accent);
+  }
+
+  button {
+    background: var(--accent);
+    border: none;
+    border-radius: var(--radius);
+    color: #fff;
+    cursor: pointer;
+    font-size: 14px;
+    font-weight: 500;
+    padding: 12px 14px;
+    transition: opacity 0.15s;
+  }
+
+  button:hover { opacity: 0.9; }
+  button:disabled { opacity: 0.5; cursor: default; }
+
+  #login-error {
+    color: var(--error);
+    font-size: 13px;
+    min-height: 18px;
+    margin-top: 4px;
+  }
+
+  /* ---------- чат ---------- */
+
+  #chat-screen {
+    display: none;
+    flex-direction: column;
+    height: 100vh;
+    width: 100%;
+    max-width: 720px;
+    margin: 0 auto;
+  }
+
+  #chat-screen.active { display: flex; }
+  #login-screen.hidden { display: none; }
+
+  #messages {
+    flex: 1;
+    overflow-y: auto;
+    padding: 24px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .msg {
+    max-width: 82%;
+    padding: 10px 14px;
+    border-radius: var(--radius);
+    font-size: 14.5px;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    word-wrap: break-word;
+  }
+
+  .msg.user {
+    align-self: flex-end;
+    background: var(--accent-dim);
+    color: var(--text);
+  }
+
+  .msg.assistant {
+    align-self: flex-start;
+    background: var(--bg-panel);
+    border: 1px solid var(--border);
+  }
+
+  .msg.assistant.pending::after {
+    content: '▍';
+    animation: blink 1s step-start infinite;
+    color: var(--text-dim);
+  }
+
+  @keyframes blink { 50% { opacity: 0; } }
+
+  #input-bar {
+    display: flex;
+    gap: 8px;
+    padding: 16px;
+    border-top: 1px solid var(--border);
+  }
+
+  #input-bar textarea {
+    flex: 1;
+    background: var(--bg-panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    color: var(--text);
+    font-family: inherit;
+    font-size: 14.5px;
+    padding: 10px 14px;
+    resize: none;
+    outline: none;
+    max-height: 120px;
+  }
+
+  #input-bar textarea:focus { border-color: var(--accent); }
+
+  #input-bar button {
+    padding: 0 18px;
+  }
+</style>
+</head>
+<body>
+
+<div id="login-screen">
+  <h1>доступ только по паролю</h1>
+  <form id="login-form">
+    <input type="password" id="password-input" placeholder="пароль" autocomplete="current-password" required />
+    <button type="submit" id="login-btn">войти</button>
+    <div id="login-error"></div>
+  </form>
+</div>
+
+<div id="chat-screen">
+  <div id="messages"></div>
+  <div id="input-bar">
+    <textarea id="chat-input" placeholder="напиши сообщение..." rows="1"></textarea>
+    <button id="send-btn">→</button>
+  </div>
+</div>
+
+<script>
+(function () {
+  const STORAGE_KEY = 'chat_access_token';
+
+  const loginScreen = document.getElementById('login-screen');
+  const chatScreen = document.getElementById('chat-screen');
+  const loginForm = document.getElementById('login-form');
+  const passwordInput = document.getElementById('password-input');
+  const loginBtn = document.getElementById('login-btn');
+  const loginError = document.getElementById('login-error');
+
+  const messagesEl = document.getElementById('messages');
+  const chatInput = document.getElementById('chat-input');
+  const sendBtn = document.getElementById('send-btn');
+
+  let history = [];
+
+  // ---------- вход ----------
+
+  function getToken() {
+    return sessionStorage.getItem(STORAGE_KEY);
+  }
+
+  function showChat() {
+    loginScreen.classList.add('hidden');
+    chatScreen.classList.add('active');
+    chatInput.focus();
+  }
+
+  // Если токен уже есть с прошлого раза (в пределах вкладки/сессии) — не спрашиваем пароль снова.
+  if (getToken()) {
+    showChat();
+  }
+
+  loginForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    loginError.textContent = '';
+    loginBtn.disabled = true;
+    loginBtn.textContent = 'проверка...';
+
+    try {
+      const res = await fetch('/api/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: passwordInput.value }),
+      });
+
+      const data = await res.json();
+
+      if (!res.ok) {
+        loginError.textContent = res.status === 401 ? 'неверный пароль' : 'ошибка сервера';
+        return;
+      }
+
+      sessionStorage.setItem(STORAGE_KEY, data.token);
+      showChat();
+    } catch {
+      loginError.textContent = 'не удалось связаться с сервером';
+    } finally {
+      loginBtn.disabled = false;
+      loginBtn.textContent = 'войти';
+    }
+  });
+
+  // ---------- чат ----------
+
+  function addMessage(role, text) {
+    const el = document.createElement('div');
+    el.className = 'msg ' + role;
+    el.textContent = text;
+    messagesEl.appendChild(el);
+    messagesEl.scrollTop = messagesEl.scrollHeight;
+    return el;
+  }
+
+  async function sendMessage() {
+    const text = chatInput.value.trim();
+    if (!text) return;
+
+    chatInput.value = '';
+    chatInput.style.height = 'auto';
+    sendBtn.disabled = true;
+
+    addMessage('user', text);
+    history.push({ role: 'user', content: text });
+
+    const assistantEl = addMessage('assistant', '');
+    assistantEl.classList.add('pending');
+
+    try {
+      const res = await fetch('/api/chat', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer ' + getToken(),
+        },
+        body: JSON.stringify({ messages: history }),
+      });
+
+      if (res.status === 401) {
+        // токен истёк — обратно на экран пароля
+        sessionStorage.removeItem(STORAGE_KEY);
+        location.reload();
+        return;
+      }
+
+      if (!res.ok || !res.body) {
+        assistantEl.classList.remove('pending');
+        assistantEl.textContent = 'ошибка: не удалось получить ответ';
+        return;
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let full = '';
+      let buffer = '';
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop(); // последняя строка может быть неполной
+
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed.startsWith('data:')) continue;
+          const payload = trimmed.slice(5).trim();
+          if (payload === '[DONE]') continue;
+
+          try {
+            const json = JSON.parse(payload);
+            const delta = json.choices?.[0]?.delta?.content;
+            if (delta) {
+              full += delta;
+              assistantEl.textContent = full;
+              messagesEl.scrollTop = messagesEl.scrollHeight;
+            }
+          } catch {
+            // пропускаем чанки, которые не парсятся — не критично
+          }
+        }
+      }
+
+      assistantEl.classList.remove('pending');
+      history.push({ role: 'assistant', content: full });
+    } catch {
+      assistantEl.classList.remove('pending');
+      assistantEl.textContent = 'ошибка соединения';
+    } finally {
+      sendBtn.disabled = false;
+      chatInput.focus();
+    }
+  }
+
+  sendBtn.addEventListener('click', sendMessage);
+
+  chatInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      sendMessage();
+    }
+  });
+
+  chatInput.addEventListener('input', () => {
+    chatInput.style.height = 'auto';
+    chatInput.style.height = Math.min(chatInput.scrollHeight, 120) + 'px';
+  });
+})();
+</script>
+
+</body>
+</html>
