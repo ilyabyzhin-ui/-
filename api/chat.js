@@ -3,6 +3,13 @@
 // Ключ лежит в переменной окружения TOOKEN_API_KEY на Vercel — его нет в коде,
 // его нет в GitHub, браузер его никогда не видит.
 
+// Дефолтный лимит тела запроса на Vercel — 4.5mb, поднимаем под base64-фото.
+export const config = {
+  api: {
+    bodyParser: { sizeLimit: '10mb' },
+  },
+};
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'method not allowed' });
